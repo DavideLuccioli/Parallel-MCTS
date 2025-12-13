@@ -9,11 +9,15 @@
 #define GRID_WIDTH 6
 #define GRID_HEIGHT 6
 
+#define NUM_ACTIONS 4
+
 // cell types
-#define EMPTY 0
-#define OBSTACLE 1
-#define START 2
-#define GOAL 3
+typedef enum {
+    EMPTY,
+    OBSTACLE,
+    START,
+    GOAL,
+} cell_type;
 
 // valid actions
 typedef enum {
