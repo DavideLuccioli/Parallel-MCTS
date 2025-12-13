@@ -92,8 +92,9 @@ node *select_node(node *root) {
 // add a new child to the node by expanding an unexplored action
 // returns the new child
 node *expand_node(node *n) {
-    // ensure there are unexplored actions
-    assert(n->n_unexplored > 0);
+    if (n->n_unexplored == 0 || n->state.terminal) {
+        return n;
+    }
 
     // pick a random unexplored action
     int idx = rand() % n->n_unexplored;

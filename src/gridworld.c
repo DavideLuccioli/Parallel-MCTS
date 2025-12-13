@@ -10,6 +10,8 @@ void init_grid(void) {
     map[0] = START;
     map[(GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1)] = GOAL;
 
+    printf("test %d\n", (GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1));
+
     // 3. Add some hardcoded obstacles (Walls)
     // A wall blocking easy access to the goal
     map[1 * GRID_WIDTH + 2] = OBSTACLE;

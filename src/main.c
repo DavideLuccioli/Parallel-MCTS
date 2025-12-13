@@ -1,37 +1,64 @@
 #include "gridworld.h"
 #include "mcts.h"
+#include <time.h>
+
+#define MAX_STEPS 50
 
 int main(int argc, char *argv[]) {
-    printf("Testing MCTS...\n");
+    // Setup Logging
+    FILE *log_file = fopen("logs/game_trace.csv", "w");
+    if (!log_file) {
+        fprintf(stderr, "Failed to open log file");
+        return 1;
+    }
+    fprintf(log_file, "Step,X,Y,Visits,BestAction,WinRate\n");
+
+    // 2. Init
+    srand((unsigned int)time(NULL));
     init_grid();
+    game_state current_state = start_state();
 
-    // 1. Create Root
-    game_state root_state = start_state();
-    node *root = create_node(NULL, root_state, (action)-1);
+    draw_grid(current_state);
 
-    printf("Root created. Unexpanded actions: %d\n", root->n_unexplored);
+    int steps = 0;
+    printf("Starting game loop...\n");
+    while (!current_state.terminal && steps < MAX_STEPS) {
 
-    // run MCTS for a few iterations
-    mcts_search(root, 1000);
-    printf("MCTS search completed.\n");
-    printf("Root visits: %d, Total value: %.2f\n", root->visits, root->total_value);
+        // Create root node for MCTS
+        node *root = create_node(NULL, current_state, -1);
 
-    // Print stats for immediate children
-    for (int i = 0; i < NUM_ACTIONS; i++) {
-        node *child = root->children[i];
-        if (child) {
-            printf(
-                "Action %d: Visits=%d, Value=%.2f, WinRate=%.2f%%\n", i,
-                child->visits, child->total_value,
-                (child->total_value / child->visits) * 100.0
-            );
-        }
+        // Run MCTS to get the best action
+        mcts_search(root, 1000);
+        action best_action = mcts_best_action(root);
+
+        // Log current step
+        node *best_child = root->children[best_action];
+        double win_rate =
+            best_child ? (best_child->total_value / best_child->visits) * 100.0
+                       : 0.0;
+        fprintf(
+            log_file, "%d,%d,%d,%d,%d,%.2f\n", steps, current_state.x,
+            current_state.y, root->visits, best_action, win_rate
+        );
+
+        // Execute the best action
+        current_state = step(current_state, best_action);
+        mcts_free(root);
+        steps++;
+        printf(
+            "Step %d: Current Position (%d, %d)\n", steps, current_state.x,
+            current_state.y
+        );
+
+        draw_grid(current_state);
     }
 
-    action best = mcts_best_action(root);
-    printf("Best Action recommended: %d\n", best);
+    if (current_state.terminal) {
+        printf("Reached the goal in %d steps!\n", steps);
+    } else {
+        printf("Max steps reached without reaching the goal.\n");
+    }
 
-    // 5. Cleanup
-    mcts_free(root);
+    fclose(log_file);
     return 0;
 }
