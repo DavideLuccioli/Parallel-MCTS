@@ -3,6 +3,8 @@
 #include <assert.h>
 #include <float.h>
 #include <math.h>
+#include <time.h>
+
 
 #define UTC_C 1.414 // exploration parameter
 
@@ -37,6 +39,9 @@ node *create_node(node *parent, game_state state, action last_action) {
     }
     new->n_unexplored = unexplored;
 
+    // initialize the lock
+    omp_init_lock(&new->lock);
+
     return new;
 }
 
@@ -49,11 +54,14 @@ void mcts_free(node *root) {
         mcts_free(root->children[i]);
     }
 
+    // clean up the lock
+    omp_destroy_lock(&root->lock);
+
     free(root);
 }
 
 // compute upper confidence bound for trees
-double uct(node *curr, node *child) {
+static double uct(node *curr, node *child) {
     double win_ratio = child->total_value / child->visits;
     double exploration = sqrt(log(curr->visits) / child->visits);
 
@@ -61,12 +69,14 @@ double uct(node *curr, node *child) {
 }
 
 // find a leaf in the current tree
-node *select_node(node *root) {
+static node *select_node(node *root) {
     node *curr = root;
     while (true) {
+        // if the npde is terminal or has unexplored actions, return it
         if (curr->state.terminal || curr->n_unexplored > 0)
             return curr;
 
+        // otherwise, select the child with the highest UCT score
         node *best_child = NULL;
         double best_score = -DBL_MAX;
 
@@ -85,41 +95,59 @@ node *select_node(node *root) {
 
         curr = best_child;
     }
-
-    return curr;
 }
 
 // add a new child to the node by expanding an unexplored action
 // returns the new child
-node *expand_node(node *n) {
-    if (n->n_unexplored == 0 || n->state.terminal) {
+static node *expand_node(node *n) {
+    if (n->state.terminal) {
         return n;
     }
 
-    // pick a random unexplored action
-    int idx = rand() % n->n_unexplored;
-    action act = n->unexplored_actions[idx];
+    node *child = NULL;
 
-    // swap the chosen action with the last unexplored action
-    n->unexplored_actions[idx] = n->unexplored_actions[n->n_unexplored - 1];
-    n->n_unexplored--;
+    // start critical section, only one thread can expand at a time
+    omp_set_lock(&n->lock);
 
-    // create the new child node
-    game_state next_state = step(n->state, act);
-    node *child = create_node(n, next_state, act);
+    if (n->n_unexplored > 0) {
+        // pick a random unexplored action
+        int idx = rand() % n->n_unexplored;
+        action act = n->unexplored_actions[idx];
 
-    n->children[act] = child;
+        // swap the chosen action with the last unexplored action
+        n->unexplored_actions[idx] = n->unexplored_actions[n->n_unexplored - 1];
+        n->n_unexplored--;
+
+        // create the new child node
+        game_state next_state = step(n->state, act);
+        child = create_node(n, next_state, act);
+
+        n->children[act] = child;
+    }
+    else {
+        // all actions have been explored, return the node itself
+        child = n;
+    }
+
+    // end critical section
+    omp_unset_lock(&n->lock);
+
     return child;
 }
 
-// perform a random rollout from the given node state
-double rollout(game_state state, int max_depth) {
+/** perform a rollout (simulation) from the given state
+ * @param state the game state to start the rollout from
+ * @param max_depth the maximum depth to simulate
+ * @param seed pointer to a local seed for thread-safe random number generation
+ * @return the reward obtained from the rollout
+ **/
+double rollout(game_state state, int max_depth, unsigned int *seed) {
     int depth = 0;
     game_state curr_state = state;
+    action valid_actions[NUM_ACTIONS];
 
     while (!curr_state.terminal && depth < max_depth) {
         // gather valid actions for the current state
-        action valid_actions[NUM_ACTIONS];
         int n_valid = 0;
         for (int i = 0; i < NUM_ACTIONS; i++) {
             action a = (action)i;
@@ -129,37 +157,46 @@ double rollout(game_state state, int max_depth) {
         }
 
         // pick a random valid action and execute it
-        action act = valid_actions[rand() % n_valid];
+        // use local seed for thread safety
+        action act = valid_actions[rand_r(seed) % n_valid];
         curr_state = step(curr_state, act);
         depth++;
     }
 
-    if (curr_state.terminal) {
-        return 1.0;
-    }
-    else {
-        return 0.0;
-    }
+    return curr_state.terminal ? 1.0 : 0.0;
 }
 
 void backpropagate(node *n, double result) {
     node *curr = n;
     while (curr) {
+// update visits and total value in atomically to avoid race conditions
+#pragma omp atomic
         curr->visits++;
+#pragma omp atomic
         curr->total_value += result;
+
         curr = curr->parent;
     }
 }
 
 void mcts_search(node *root, int iters) {
-    for (int i = 0; i < iters; i++) {
-        node *curr = select_node(root);
+#pragma omp parallel
+    {
+        // create a local seed for each thread
+        unsigned int seed = time(NULL) ^ omp_get_thread_num();
 
-        node *next = expand_node(curr);
+#pragma omp for
+        {
+            for (int i = 0; i < iters; i++) {
+                node *curr = select_node(root);
 
-        double res = rollout(next->state, 100);
+                node *next = expand_node(curr);
 
-        backpropagate(next, res);
+                double res = rollout(next->state, 100, &seed);
+
+                backpropagate(next, res);
+            }
+        }
     }
 }
 

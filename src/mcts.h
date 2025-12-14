@@ -2,9 +2,10 @@
 #define MCTS_H
 
 #include "gridworld.h"
+#include <omp.h>
 #include <stdlib.h>
 
-typedef struct node{
+typedef struct node {
     struct node *parent;
     struct node *children[NUM_ACTIONS];
 
@@ -17,6 +18,9 @@ typedef struct node{
 
     action unexplored_actions[NUM_ACTIONS];
     int n_unexplored;
+
+    // concurrency lock
+    omp_lock_t lock;
 } node;
 
 // create a new node

@@ -1,7 +1,7 @@
 # Compiler and Flags
-CC = gcc
-CFLAGS = -std=c11 -Wall -Wpedantic
-# LDFLAGS = -lm  # Uncomment if math.h is strictly needed later
+CC = /opt/homebrew/opt/llvm/bin/clang
+CFLAGS = -std=c11 -Wall -Wpedantic 
+LDFLAGS = -fopenmp 
 
 # Directories
 SRC_DIR = src
