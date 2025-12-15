@@ -39,9 +39,6 @@ node *create_node(node *parent, game_state state, action last_action) {
     }
     new->n_unexplored = unexplored;
 
-    // initialize the lock
-    omp_init_lock(&new->lock);
-
     return new;
 }
 
@@ -53,9 +50,6 @@ void mcts_free(node *root) {
     for (int i = 0; i < NUM_ACTIONS; i++) {
         mcts_free(root->children[i]);
     }
-
-    // clean up the lock
-    omp_destroy_lock(&root->lock);
 
     free(root);
 }
@@ -99,19 +93,15 @@ static node *select_node(node *root) {
 
 // add a new child to the node by expanding an unexplored action
 // returns the new child
-static node *expand_node(node *n) {
+// uses thread-local seed for thread-safe random number generation
+static node *expand_node(node *n, unsigned int *seed) {
     if (n->state.terminal) {
         return n;
     }
 
-    node *child = NULL;
-
-    // start critical section, only one thread can expand at a time
-    omp_set_lock(&n->lock);
-
     if (n->n_unexplored > 0) {
-        // pick a random unexplored action
-        int idx = rand() % n->n_unexplored;
+        // pick a random unexplored action using thread-safe rand_r
+        int idx = rand_r(seed) % n->n_unexplored;
         action act = n->unexplored_actions[idx];
 
         // swap the chosen action with the last unexplored action
@@ -120,19 +110,14 @@ static node *expand_node(node *n) {
 
         // create the new child node
         game_state next_state = step(n->state, act);
-        child = create_node(n, next_state, act);
+        node *child = create_node(n, next_state, act);
 
         n->children[act] = child;
-    }
-    else {
-        // all actions have been explored, return the node itself
-        child = n;
+        return child;
     }
 
-    // end critical section
-    omp_unset_lock(&n->lock);
-
-    return child;
+    // all actions have been explored, return the node itself
+    return n;
 }
 
 /** perform a rollout (simulation) from the given state
@@ -166,38 +151,72 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
     return curr_state.terminal ? 1.0 : 0.0;
 }
 
-void backpropagate(node *n, double result) {
+// backpropagate the result up the tree
+// no synchronization needed with root parallelization (each thread has its own tree)
+static void backpropagate(node *n, double result) {
     node *curr = n;
     while (curr) {
-// update visits and total value in atomically to avoid race conditions
-#pragma omp atomic
         curr->visits++;
-#pragma omp atomic
         curr->total_value += result;
-
         curr = curr->parent;
     }
 }
 
 void mcts_search(node *root, int iters) {
+    // Arrays to aggregate results from all threads
+    // Each thread will contribute its best action's statistics
+    double action_total_value[NUM_ACTIONS] = {0};
+    int action_total_visits[NUM_ACTIONS] = {0};
+
 #pragma omp parallel
     {
         // create a local seed for each thread
         unsigned int seed = time(NULL) ^ omp_get_thread_num();
+        int num_threads = omp_get_num_threads();
+        int iters_per_thread = iters / num_threads;
 
-#pragma omp for
-        {
-            for (int i = 0; i < iters; i++) {
-                node *curr = select_node(root);
+        // each thread creates its own local tree
+        node *local_root = create_node(NULL, root->state, -1);
 
-                node *next = expand_node(curr);
+        // run MCTS iterations on local tree (no synchronization needed)
+        for (int i = 0; i < iters_per_thread; i++) {
+            node *curr = select_node(local_root);
+            node *next = expand_node(curr, &seed);
+            double res = rollout(next->state, 100, &seed);
+            backpropagate(next, res);
+        }
 
-                double res = rollout(next->state, 100, &seed);
+        // aggregate statistics from local tree into shared arrays
+        for (int a = 0; a < NUM_ACTIONS; a++) {
+            node *child = local_root->children[a];
+            if (child) {
+#pragma omp atomic
+                action_total_visits[a] += child->visits;
+#pragma omp atomic
+                action_total_value[a] += child->total_value;
+            }
+        }
 
-                backpropagate(next, res);
+        // free the local tree
+        mcts_free(local_root);
+    }
+
+    // update the root node with aggregated statistics
+    // create children for root with aggregated stats
+    for (int a = 0; a < NUM_ACTIONS; a++) {
+        if (action_total_visits[a] > 0) {
+            // create child node if action was explored
+            action act = (action)a;
+            if (valid_move(root->state, act)) {
+                game_state next_state = step(root->state, act);
+                node *child = create_node(root, next_state, act);
+                child->visits = action_total_visits[a];
+                child->total_value = action_total_value[a];
+                root->children[a] = child;
             }
         }
     }
+    root->visits = iters;
 }
 
 action mcts_best_action(node *root) {

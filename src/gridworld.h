@@ -6,8 +6,8 @@
 #include <string.h>
 
 // grid dimensions
-#define GRID_WIDTH 6
-#define GRID_HEIGHT 6
+#define GRID_WIDTH 20
+#define GRID_HEIGHT 20
 
 #define NUM_ACTIONS 4
 

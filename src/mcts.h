@@ -18,9 +18,6 @@ typedef struct node {
 
     action unexplored_actions[NUM_ACTIONS];
     int n_unexplored;
-
-    // concurrency lock
-    omp_lock_t lock;
 } node;
 
 // create a new node

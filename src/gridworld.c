@@ -10,14 +10,31 @@ void init_grid(void) {
     map[0] = START;
     map[(GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1)] = GOAL;
 
-    printf("test %d\n", (GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1));
-
-    // 3. Add some hardcoded obstacles (Walls)
-    // A wall blocking easy access to the goal
-    map[1 * GRID_WIDTH + 2] = OBSTACLE;
-    map[2 * GRID_WIDTH + 2] = OBSTACLE;
-    map[3 * GRID_WIDTH + 2] = OBSTACLE;
-    map[4 * GRID_WIDTH + 4] = OBSTACLE;
+    // Add obstacles to create a maze-like environment for 20x20 grid
+    // Vertical wall 1
+    for (int y = 2; y < 12; y++) {
+        map[y * GRID_WIDTH + 4] = OBSTACLE;
+    }
+    // Vertical wall 2
+    for (int y = 8; y < 18; y++) {
+        map[y * GRID_WIDTH + 10] = OBSTACLE;
+    }
+    // Vertical wall 3
+    for (int y = 2; y < 14; y++) {
+        map[y * GRID_WIDTH + 15] = OBSTACLE;
+    }
+    // Horizontal wall 1
+    for (int x = 6; x < 14; x++) {
+        map[5 * GRID_WIDTH + x] = OBSTACLE;
+    }
+    // Horizontal wall 2
+    for (int x = 2; x < 10; x++) {
+        map[12 * GRID_WIDTH + x] = OBSTACLE;
+    }
+    // Horizontal wall 3
+    for (int x = 12; x < 19; x++) {
+        map[16 * GRID_WIDTH + x] = OBSTACLE;
+    }
 }
 
 game_state start_state(void) {

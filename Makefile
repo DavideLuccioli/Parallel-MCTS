@@ -1,7 +1,6 @@
 # Compiler and Flags
 CC = /opt/homebrew/opt/llvm/bin/clang
-CFLAGS = -std=c11 -Wall -Wpedantic 
-LDFLAGS = -fopenmp 
+CFLAGS = -std=c11 -Wall -Wpedantic -fopenmp
 
 # Directories
 SRC_DIR = src
@@ -18,7 +17,7 @@ all: directories $(TARGET)
 
 # Link
 $(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) -o $@ $^ $(LDFLAGS)
+	$(CC) $(CFLAGS) -o $@ $^
 
 # Compile
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c
