@@ -129,11 +129,11 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
     int depth = 0;
     game_state curr_state = state;
     action valid_actions[NUM_ACTIONS];
-    
+
     // Goal position (bottom-right corner)
     const int goal_x = GRID_WIDTH - 1;
     const int goal_y = GRID_HEIGHT - 1;
-    
+
     // Track the minimum Manhattan distance to goal during rollout
     int start_dist = abs(curr_state.x - goal_x) + abs(curr_state.y - goal_y);
     int min_dist = start_dist;
@@ -153,7 +153,7 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
         action act = valid_actions[rand_r(seed) % n_valid];
         curr_state = step(curr_state, act);
         depth++;
-        
+
         // Update minimum distance to goal
         int dist = abs(curr_state.x - goal_x) + abs(curr_state.y - goal_y);
         if (dist < min_dist) {
@@ -165,10 +165,9 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
     if (curr_state.terminal) {
         return 1.0;
     }
-    
+
     // Otherwise, return a shaped reward based on how close we got to the goal
-    // This provides a gradient for MCTS to learn from
-    int max_dist = (GRID_WIDTH - 1) + (GRID_HEIGHT - 1);  // Maximum possible distance
+    int max_dist = (GRID_WIDTH - 1) + (GRID_HEIGHT - 1);
     double reward = (double)(max_dist - min_dist) / max_dist;
     return reward;
 }

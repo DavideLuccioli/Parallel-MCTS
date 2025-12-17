@@ -10,7 +10,7 @@ BIN_DIR = bin
 # Files
 SRCS = $(wildcard $(SRC_DIR)/*.c)
 OBJS = $(patsubst $(SRC_DIR)/%.c, $(OBJ_DIR)/%.o, $(SRCS))
-TARGET = $(BIN_DIR)/mcts_seq
+TARGET = $(BIN_DIR)/mcts_omp
 
 # Default Rule
 all: directories $(TARGET)
