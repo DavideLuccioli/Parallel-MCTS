@@ -3,11 +3,12 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // grid dimensions
-#define GRID_WIDTH 20
-#define GRID_HEIGHT 20
+#define GRID_WIDTH 60
+#define GRID_HEIGHT 60
 
 #define NUM_ACTIONS 4
 
@@ -33,7 +34,7 @@ typedef struct {
 } game_state;
 
 // initialize global grid
-void init_grid(void);
+void init_grid(unsigned int seed, double obstacle_prob);
 
 // get the initial state
 game_state start_state(void);

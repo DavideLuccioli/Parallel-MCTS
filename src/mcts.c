@@ -5,7 +5,6 @@
 #include <math.h>
 #include <time.h>
 
-
 #define UTC_C 1.414 // exploration parameter
 
 node *create_node(node *parent, game_state state, action last_action) {
@@ -130,6 +129,14 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
     int depth = 0;
     game_state curr_state = state;
     action valid_actions[NUM_ACTIONS];
+    
+    // Goal position (bottom-right corner)
+    const int goal_x = GRID_WIDTH - 1;
+    const int goal_y = GRID_HEIGHT - 1;
+    
+    // Track the minimum Manhattan distance to goal during rollout
+    int start_dist = abs(curr_state.x - goal_x) + abs(curr_state.y - goal_y);
+    int min_dist = start_dist;
 
     while (!curr_state.terminal && depth < max_depth) {
         // gather valid actions for the current state
@@ -146,13 +153,29 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
         action act = valid_actions[rand_r(seed) % n_valid];
         curr_state = step(curr_state, act);
         depth++;
+        
+        // Update minimum distance to goal
+        int dist = abs(curr_state.x - goal_x) + abs(curr_state.y - goal_y);
+        if (dist < min_dist) {
+            min_dist = dist;
+        }
     }
 
-    return curr_state.terminal ? 1.0 : 0.0;
+    // If terminal (goal reached), return maximum reward
+    if (curr_state.terminal) {
+        return 1.0;
+    }
+    
+    // Otherwise, return a shaped reward based on how close we got to the goal
+    // This provides a gradient for MCTS to learn from
+    int max_dist = (GRID_WIDTH - 1) + (GRID_HEIGHT - 1);  // Maximum possible distance
+    double reward = (double)(max_dist - min_dist) / max_dist;
+    return reward;
 }
 
 // backpropagate the result up the tree
-// no synchronization needed with root parallelization (each thread has its own tree)
+// no synchronization needed with root parallelization (each thread has its own
+// tree)
 static void backpropagate(node *n, double result) {
     node *curr = n;
     while (curr) {
@@ -162,7 +185,7 @@ static void backpropagate(node *n, double result) {
     }
 }
 
-void mcts_search(node *root, int iters) {
+void mcts_search(node *root, int iters, unsigned int seed) {
     // Arrays to aggregate results from all threads
     // Each thread will contribute its best action's statistics
     double action_total_value[NUM_ACTIONS] = {0};
@@ -171,7 +194,7 @@ void mcts_search(node *root, int iters) {
 #pragma omp parallel
     {
         // create a local seed for each thread
-        unsigned int seed = time(NULL) ^ omp_get_thread_num();
+        unsigned int local_seed = seed ^ omp_get_thread_num();
         int num_threads = omp_get_num_threads();
         int iters_per_thread = iters / num_threads;
 
@@ -181,8 +204,8 @@ void mcts_search(node *root, int iters) {
         // run MCTS iterations on local tree (no synchronization needed)
         for (int i = 0; i < iters_per_thread; i++) {
             node *curr = select_node(local_root);
-            node *next = expand_node(curr, &seed);
-            double res = rollout(next->state, 100, &seed);
+            node *next = expand_node(curr, &local_seed);
+            double res = rollout(next->state, 100, &local_seed);
             backpropagate(next, res);
         }
 

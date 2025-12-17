@@ -26,7 +26,7 @@ node *create_node(node *parent, game_state state, action last_action);
 // free the MCTS tree
 void mcts_free(node *root);
 
-void mcts_search(node *root, int iters);
+void mcts_search(node *root, int iters, unsigned int seed);
 
 action mcts_best_action(node *root);
 

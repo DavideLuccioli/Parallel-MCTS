@@ -1,40 +1,35 @@
 #include "gridworld.h"
 
+
 // global grid: flattened 1D array
 static int map[GRID_WIDTH * GRID_HEIGHT];
 
-void init_grid(void) {
+void init_grid(unsigned int seed, double obstacle_prob) {
+    // set the global seed for reproducibility
+    srand(seed);
+
+    // initialize the grid with empty cells
     memset(map, EMPTY, sizeof(map));
+
+    int total_cells = GRID_WIDTH * GRID_HEIGHT;
+    int start_idx = 0;
+    int goal_idx = total_cells - 1;
+
+    // randomly place obstacles
+    for (int i = 0; i < total_cells; i++) {
+        // skip start and goal positions
+        if (i == start_idx || i == goal_idx) {
+            continue;
+        }
+
+        if ((double)rand() / RAND_MAX < obstacle_prob) {
+            map[i] = OBSTACLE;
+        }
+    }
 
     // set start and goal positions
     map[0] = START;
     map[(GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1)] = GOAL;
-
-    // Add obstacles to create a maze-like environment for 20x20 grid
-    // Vertical wall 1
-    for (int y = 2; y < 12; y++) {
-        map[y * GRID_WIDTH + 4] = OBSTACLE;
-    }
-    // Vertical wall 2
-    for (int y = 8; y < 18; y++) {
-        map[y * GRID_WIDTH + 10] = OBSTACLE;
-    }
-    // Vertical wall 3
-    for (int y = 2; y < 14; y++) {
-        map[y * GRID_WIDTH + 15] = OBSTACLE;
-    }
-    // Horizontal wall 1
-    for (int x = 6; x < 14; x++) {
-        map[5 * GRID_WIDTH + x] = OBSTACLE;
-    }
-    // Horizontal wall 2
-    for (int x = 2; x < 10; x++) {
-        map[12 * GRID_WIDTH + x] = OBSTACLE;
-    }
-    // Horizontal wall 3
-    for (int x = 12; x < 19; x++) {
-        map[16 * GRID_WIDTH + x] = OBSTACLE;
-    }
 }
 
 game_state start_state(void) {
