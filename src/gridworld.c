@@ -1,15 +1,16 @@
 #include "gridworld.h"
 
-
-// global grid: flattened 1D array
-static int map[GRID_WIDTH * GRID_HEIGHT];
-
-void init_grid(unsigned int seed, double obstacle_prob) {
+void init_grid(
+    int *grid,
+    size_t grid_size,
+    unsigned int seed,
+    double obstacle_prob
+) {
     // set the global seed for reproducibility
     srand(seed);
 
     // initialize the grid with empty cells
-    memset(map, EMPTY, sizeof(map));
+    memset(grid, EMPTY, grid_size);
 
     int total_cells = GRID_WIDTH * GRID_HEIGHT;
     int start_idx = 0;
@@ -23,21 +24,22 @@ void init_grid(unsigned int seed, double obstacle_prob) {
         }
 
         if ((double)rand() / RAND_MAX < obstacle_prob) {
-            map[i] = OBSTACLE;
+            grid[i] = OBSTACLE;
         }
     }
 
     // set start and goal positions
-    map[0] = START;
-    map[(GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1)] = GOAL;
+    grid[0] = START;
+    grid[(GRID_HEIGHT - 1) * GRID_WIDTH + (GRID_WIDTH - 1)] = GOAL;
 }
 
 game_state start_state(void) {
     game_state state = {0, 0, false};
     return state;
 }
+
 // check if the given action is valid for the state
-bool valid_move(game_state state, action act) {
+bool valid_move(int *grid, game_state state, action act) {
     int new_x = state.x;
     int new_y = state.y;
 
@@ -65,7 +67,7 @@ bool valid_move(game_state state, action act) {
     }
 
     // check for obstacles
-    if (map[new_y * GRID_WIDTH + new_x] == OBSTACLE) {
+    if (grid[new_y * GRID_WIDTH + new_x] == OBSTACLE) {
         return false;
     }
 
@@ -73,9 +75,9 @@ bool valid_move(game_state state, action act) {
 }
 
 // execute an action and return the new state
-game_state step(game_state state, action act) {
+game_state step(int *grid, game_state state, action act) {
     // if the move is invalid, return the same state
-    if (!valid_move(state, act)) {
+    if (!valid_move(grid, state, act)) {
         return state;
     }
 
@@ -100,7 +102,7 @@ game_state step(game_state state, action act) {
     }
 
     // check if reached goal
-    if (is_terminal(next)) {
+    if (is_terminal(grid, next)) {
         next.terminal = true;
     }
 
@@ -108,12 +110,12 @@ game_state step(game_state state, action act) {
 }
 
 // check if the goal has been reached
-bool is_terminal(game_state state) {
-    return map[state.y * GRID_WIDTH + state.x] == GOAL;
+bool is_terminal(int *grid, game_state state) {
+    return grid[state.y * GRID_WIDTH + state.x] == GOAL;
 }
 
 // print grid and agent position
-void draw_grid(game_state state) {
+void draw_grid(int *grid, game_state state) {
     printf("\n---State---\n");
     for (int y = 0; y < GRID_HEIGHT; y++) {
         for (int x = 0; x < GRID_WIDTH; x++) {
@@ -121,7 +123,7 @@ void draw_grid(game_state state) {
                 printf(" @ "); // Agent's position
             }
             else {
-                switch (map[y * GRID_WIDTH + x]) {
+                switch (grid[y * GRID_WIDTH + x]) {
                     case EMPTY:
                         printf(" . ");
                         break;

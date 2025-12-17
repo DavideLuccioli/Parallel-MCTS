@@ -21,12 +21,17 @@ typedef struct node {
 } node;
 
 // create a new node
-node *create_node(node *parent, game_state state, action last_action);
+node *create_node(
+    int *gridworld,
+    node *parent,
+    game_state state,
+    action last_action
+);
 
 // free the MCTS tree
 void mcts_free(node *root);
 
-void mcts_search(node *root, int iters, unsigned int seed);
+void mcts_search(int *gridworld, node *root, int iters, unsigned int seed);
 
 action mcts_best_action(node *root);
 

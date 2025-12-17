@@ -7,7 +7,12 @@
 
 #define UTC_C 1.414 // exploration parameter
 
-node *create_node(node *parent, game_state state, action last_action) {
+node *create_node(
+    int *gridworld,
+    node *parent,
+    game_state state,
+    action last_action
+) {
     node *new = malloc(sizeof(node));
 
     if (!new) {
@@ -31,7 +36,7 @@ node *create_node(node *parent, game_state state, action last_action) {
     if (!state.terminal) {
         for (int i = 0; i < NUM_ACTIONS; i++) {
             action a = (action)i;
-            if (valid_move(state, a)) {
+            if (valid_move(gridworld, state, a)) {
                 new->unexplored_actions[unexplored++] = a;
             }
         }
@@ -93,7 +98,7 @@ static node *select_node(node *root) {
 // add a new child to the node by expanding an unexplored action
 // returns the new child
 // uses thread-local seed for thread-safe random number generation
-static node *expand_node(node *n, unsigned int *seed) {
+static node *expand_node(int *gridworld, node *n, unsigned int *seed) {
     if (n->state.terminal) {
         return n;
     }
@@ -108,8 +113,8 @@ static node *expand_node(node *n, unsigned int *seed) {
         n->n_unexplored--;
 
         // create the new child node
-        game_state next_state = step(n->state, act);
-        node *child = create_node(n, next_state, act);
+        game_state next_state = step(gridworld, n->state, act);
+        node *child = create_node(gridworld, n, next_state, act);
 
         n->children[act] = child;
         return child;
@@ -125,7 +130,8 @@ static node *expand_node(node *n, unsigned int *seed) {
  * @param seed pointer to a local seed for thread-safe random number generation
  * @return the reward obtained from the rollout
  **/
-double rollout(game_state state, int max_depth, unsigned int *seed) {
+double
+rollout(int *gridworld, game_state state, int max_depth, unsigned int *seed) {
     int depth = 0;
     game_state curr_state = state;
     action valid_actions[NUM_ACTIONS];
@@ -143,7 +149,7 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
         int n_valid = 0;
         for (int i = 0; i < NUM_ACTIONS; i++) {
             action a = (action)i;
-            if (valid_move(curr_state, a)) {
+            if (valid_move(gridworld, curr_state, a)) {
                 valid_actions[n_valid++] = a;
             }
         }
@@ -151,7 +157,7 @@ double rollout(game_state state, int max_depth, unsigned int *seed) {
         // pick a random valid action and execute it
         // use local seed for thread safety
         action act = valid_actions[rand_r(seed) % n_valid];
-        curr_state = step(curr_state, act);
+        curr_state = step(gridworld, curr_state, act);
         depth++;
 
         // Update minimum distance to goal
@@ -184,7 +190,7 @@ static void backpropagate(node *n, double result) {
     }
 }
 
-void mcts_search(node *root, int iters, unsigned int seed) {
+void mcts_search(int *gridworld, node *root, int iters, unsigned int seed) {
     // Arrays to aggregate results from all threads
     // Each thread will contribute its best action's statistics
     double action_total_value[NUM_ACTIONS] = {0};
@@ -198,13 +204,13 @@ void mcts_search(node *root, int iters, unsigned int seed) {
         int iters_per_thread = iters / num_threads;
 
         // each thread creates its own local tree
-        node *local_root = create_node(NULL, root->state, -1);
+        node *local_root = create_node(gridworld, NULL, root->state, -1);
 
         // run MCTS iterations on local tree (no synchronization needed)
         for (int i = 0; i < iters_per_thread; i++) {
             node *curr = select_node(local_root);
-            node *next = expand_node(curr, &local_seed);
-            double res = rollout(next->state, 100, &local_seed);
+            node *next = expand_node(gridworld, curr, &local_seed);
+            double res = rollout(gridworld, next->state, 100, &local_seed);
             backpropagate(next, res);
         }
 
@@ -229,9 +235,9 @@ void mcts_search(node *root, int iters, unsigned int seed) {
         if (action_total_visits[a] > 0) {
             // create child node if action was explored
             action act = (action)a;
-            if (valid_move(root->state, act)) {
-                game_state next_state = step(root->state, act);
-                node *child = create_node(root, next_state, act);
+            if (valid_move(gridworld, root->state, act)) {
+                game_state next_state = step(gridworld, root->state, act);
+                node *child = create_node(gridworld, root, next_state, act);
                 child->visits = action_total_visits[a];
                 child->total_value = action_total_value[a];
                 root->children[a] = child;

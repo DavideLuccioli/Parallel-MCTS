@@ -34,21 +34,26 @@ typedef struct {
 } game_state;
 
 // initialize global grid
-void init_grid(unsigned int seed, double obstacle_prob);
+void init_grid(
+    int *grid,
+    size_t grid_size,
+    unsigned int seed,
+    double obstacle_prob
+);
 
 // get the initial state
 game_state start_state(void);
 
 // check if the given action is valid for the state
-bool valid_move(game_state state, action act);
+bool valid_move(int *grid, game_state state, action act);
 
 // execute an action and return the new state
-game_state step(game_state state, action act);
+game_state step(int *grid, game_state state, action act);
 
 // check if the goal has been reached
-bool is_terminal(game_state state);
+bool is_terminal(int *grid, game_state state);
 
 // print grid and agent position
-void draw_grid(game_state state);
+void draw_grid(int *grid, game_state state);
 
 #endif
