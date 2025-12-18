@@ -28,7 +28,7 @@ int main(int argc, char *argv[]) {
         fprintf(log_file, "Step,X,Y,Visits,BestAction,WinRate\n");
     }
 
-    unsigned int master_seed = 42;
+    unsigned int master_seed = 420;
     if (argc > 1) {
         master_seed = (unsigned int)atoi(argv[1]);
     }
@@ -45,10 +45,10 @@ int main(int argc, char *argv[]) {
     int steps = 0;
     int steps_to_goal = 0;
     double start = hpc_gettime();
-
+	
     // Run fixed number of steps for fair performance comparison
     while (steps < MAX_STEPS) {
-
+		
         // Create root node for MCTS
         node *root = create_node(grid, NULL, current_state, -1);
 
