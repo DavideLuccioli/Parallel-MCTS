@@ -5,7 +5,12 @@
 #include <math.h>
 #include <time.h>
 
-#define UTC_C 1.414 // exploration parameter
+#ifdef ENABLE_GPU
+#include "cuda_rollout.h"
+#endif
+
+// exploration parameter
+#define UTC_C 1.414
 
 node *create_node(
     int *gridworld,
@@ -181,16 +186,19 @@ rollout(int *gridworld, game_state state, int max_depth, unsigned int *seed) {
 // backpropagate the result up the tree
 // no synchronization needed with root parallelization (each thread has its own
 // tree)
-static void backpropagate(node *n, double result) {
+static void backpropagate(node *n, double result, int num_rollouts) {
     node *curr = n;
     while (curr) {
-        curr->visits++;
+        curr->visits += num_rollouts;
         curr->total_value += result;
         curr = curr->parent;
     }
 }
 
 void mcts_search(int *gridworld, node *root, int iters, unsigned int seed) {
+    int rollout_depth = 100;
+
+#ifndef ENABLE_GPU
     // Arrays to aggregate results from all threads
     // Each thread will contribute its best action's statistics
     double action_total_value[NUM_ACTIONS] = {0};
@@ -210,8 +218,9 @@ void mcts_search(int *gridworld, node *root, int iters, unsigned int seed) {
         for (int i = 0; i < iters_per_thread; i++) {
             node *curr = select_node(local_root);
             node *next = expand_node(gridworld, curr, &local_seed);
-            double res = rollout(gridworld, next->state, 100, &local_seed);
-            backpropagate(next, res);
+            double res =
+                rollout(gridworld, next->state, rollout_depth, &local_seed);
+            backpropagate(next, res, 1);
         }
 
         // aggregate statistics from local tree into shared arrays
@@ -245,6 +254,27 @@ void mcts_search(int *gridworld, node *root, int iters, unsigned int seed) {
         }
     }
     root->visits = iters;
+#else
+    int num_rollouts = 256;
+
+    int loops = iters / num_rollouts;
+    if (loops < 1) {
+        loops = 1;
+    }
+
+    for (int i = 0; i < loops; i++) {
+        node *curr = select_node(root);
+        node *next = expand_node(gridworld, curr, &seed);
+        double res = gpu_launch_rollouts(
+            next->state.x, next->state.y, num_rollouts, rollout_depth,
+            seed + i // use a different seed for each iteration
+        );
+        backpropagate(next, res, num_rollouts);
+    }
+    
+    root->visits = loops * num_rollouts;
+
+#endif
 }
 
 action mcts_best_action(node *root) {
