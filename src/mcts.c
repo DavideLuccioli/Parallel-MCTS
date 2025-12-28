@@ -7,6 +7,7 @@
 
 #ifdef ENABLE_GPU
 #include "cuda_rollout.h"
+int num_rollouts = 256;
 #endif
 
 // exploration parameter
@@ -255,8 +256,6 @@ void mcts_search(int *gridworld, node *root, int iters, unsigned int seed) {
     }
     root->visits = iters;
 #else
-    int num_rollouts = 256;
-
     int loops = iters / num_rollouts;
     if (loops < 1) {
         loops = 1;

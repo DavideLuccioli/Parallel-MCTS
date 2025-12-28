@@ -20,6 +20,12 @@ int main(int argc, char *argv[]) {
     if (argc > 1) {
         master_seed = (unsigned int)atoi(argv[1]);
     }
+    #ifdef ENABLE_GPU
+    extern int num_rollouts;
+    if (argc > 2) {
+        num_rollouts = atoi(argv[2]);
+    }
+    #endif
 
     // initialize gridworld
     int grid[GRID_WIDTH * GRID_HEIGHT];
@@ -69,7 +75,7 @@ int main(int argc, char *argv[]) {
     int threads;
 
 #ifdef ENABLE_GPU
-    threads = 256;
+    threads = num_rollouts;
 #else
     threads = omp_get_max_threads();
 #endif

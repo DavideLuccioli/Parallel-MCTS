@@ -88,7 +88,7 @@ __global__ void rollout_kernel(
         else if (pick == 3)
             x++;
 
-        // Update hieuristic
+        // Update heuristic
         int dist = abs(x - goal_x) + abs(y - goal_y);
         if (dist < min_dist)
             min_dist = dist;
