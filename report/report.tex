@@ -1,0 +1,131 @@
+\documentclass{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}     % For importing plots
+\usepackage{amsmath}      % For math equations
+\usepackage{hyperref}     % For clickable links
+\usepackage{float}        % For figure placement
+\usepackage{listings}     % For code snippets
+\usepackage{booktabs}     % For professional tables
+\usepackage{titlesec}     % To reduce spacing after headings
+
+\title{\textbf{APAI Final Project Report}}
+\author{}
+\date{}
+
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+Monte Carlo Tree Search (MCTS) \cite{kocsis2006bandit} is a powerful algorithm used in decision-making processes, particularly in game playing and reinforcement learning. The algorithm combines incremental tree search with stochastic simulations, allowing it to balance exploration of unvisited states and exploitation of known promising actions in order to approximate optimal strategies.
+
+However, the algorithm's performance is strongly dependent on the number of simulations executed, making the standard sequential implementation computationally expensive and often limited by available resources.
+
+As a result, parallelizing MCTS has become an important research topic in High-Performance Computing (HPC) \cite{chaslot2008parallel}. In this report, we study the effectiveness of parallel MCTS on two hardware platforms: multi-core CPUs and GPU accelerators. We implement root parallelization using OpenMP and leaf parallelization using CUDA, and evaluate their performance using a Gridworld environment with randomly placed obstacles. Our analysis focuses on scalability, speedup, and architectural trade-offs to identify the most effective approach for modern heterogeneous systems.
+
+\section{Methodology}
+
+\subsection{The Gridworld Environment}
+The benchmark problem is a Gridworld pathfinding environment, defined as a discrete $N \times N$ grid. The environment contains a fixed Start state $(0,0)$, a Goal state $(N-1, N-1)$, and a set of static obstacles placed stochastically based on a probability parameter. The agent has four possible actions: \textit{Up, Down, Left, Right}. A move into an obstacle or boundary is invalid. To mitigate the sparse reward problem common in large grid searches, we employ a heuristic reward function based on the normalized Manhattan distance to the goal:
+\begin{equation}
+    R(s) = 1.0 - \frac{|x - x_{goal}| + |y - y_{goal}|}{W + H}
+\end{equation}
+where $W$ and $H$ are the grid width and height. This provides a gradient for the MCTS agent to climb, facilitating convergence.
+
+\subsection{Parallelization Strategies}
+We implement two distinct parallelization techniques to accelerate the standard MCTS workflow (Selection, Expansion, Simulation, Backpropagation).
+
+\subsubsection{Root Parallelization (OpenMP)}
+Root parallelization treats the parallel threads as independent agents. We utilize OpenMP to spawn $K$ threads, where each thread maintains its own private MCTS tree and executes the full search loop independently using a unique random seed. No communication occurs between threads during the search phase, eliminating synchronization overhead.
+Upon completion, the trees are merged: the final decision is made by aggregating the visit counts $N(a)$ and total values $Q(a)$ of the root's children across all $K$ trees:
+\begin{equation}
+    N(a)_{total} = \sum_{k=1}^{K} N_k(a), \quad Q(a)_{total} = \sum_{k=1}^{K} Q_k(a)
+\end{equation}
+This "ensemble" approach increases the effective exploration of the search space and improves the robustness of the move selection.
+
+\subsubsection{Leaf Parallelization (CUDA)}
+Leaf parallelization focuses on accelerating the Simulation (Rollout) phase, which is typically the most computationally expensive component of MCTS. We implement a hybrid CPU-GPU architecture:
+\begin{itemize}
+    \item \textbf{Host (CPU):} Manages the tree structure and executes the latency-sensitive Selection and Expansion phases sequentially.
+    \item \textbf{Device (GPU):} Executes the throughput-sensitive Simulation phase. When the CPU expands a new leaf node, it triggers a kernel launch on the GPU.
+\end{itemize}
+Instead of a single random rollout, the GPU executes a batch of $B$ parallel simulations starting from the leaf state. The binary results (wins/losses) are aggregated on the device into a \textit{total reward sum}. This sum, along with the visit count increment $B$, is backpropagated up the CPU tree. This approach leverages the massive parallelism of the GPU to significantly reduce the variance of the leaf's value estimate in a single step, albeit at the cost of data transfer latency between host and device.
+
+\section{Results}
+
+\subsection{Experimental Setup}
+All experiments were performed on the HPC Cluster for Education using the \texttt{l40} partition. The environment was initialized with a size of $N = 60$ and an obstacle density of $0.2$. The MCTS agent was allocated a fixed computational budget of approximately 10,000 iterations per move. For the OpenMP experiments, we varied the thread count from 1 to 8. For the CUDA experiments, we investigated the impact of throughput saturation by varying the simulation batch size $B$ from 64 to 512 simulations per leaf expansion. To ensure fair time measurements, the agent was required to compute exactly 130 steps; if the goal was reached earlier, the environment was reset until the step budget was filled. Each configuration was run 5 times on 3 different seeds, yielding solvable grids, to ensure statistical significance.
+
+\subsection{OpenMP Scalability}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.9\textwidth]{imgs/omp_scaling.png}
+    \caption{Strong Scaling Performance of OpenMP Root Parallelization}
+    \label{fig:omp_scaling}
+\end{figure}
+We evaluated the strong scaling performance of the Root Parallelization approach. Figure \ref{fig:omp_scaling} illustrates the speedup achieved as the number of threads increases. We observed a consistent reduction in execution time that meets and exceeds the linear trend. This slightly super-linear scaling suggests that the Root Parallelization strategy not only eliminates synchronization overhead but also benefits from improved cache locality, as each thread maintains a smaller local tree compared to the single-threaded baseline.
+
+\subsection{CUDA Performance}
+The Leaf Parallelization on the GPU exhibited a performance profile strongly dependent on the simulation batch size $B$. As illustrated in Figure \ref{fig:cuda_batch}, increasing the batch size resulted in a dramatic reduction in runtime.
+
+
+\begin{figure}
+    \vspace{-2em}
+    \centering[H]
+    \includegraphics[width=0.9\textwidth]{imgs/cuda_rollouts.png}
+    \caption{Impact of Simulation Batch Size on GPU Runtime}
+    \label{fig:cuda_batch}
+\end{figure}
+
+With a small batch size of $B=64$, the implementation was constrained by the overhead of kernel launches and memory transfers (latency-bound), resulting in a higher runtime. However, by increasing the batch size to $B=512$, we effectively saturated the GPU's compute capacity, amortizing the launch overhead across more useful work. This configuration achieved an average runtime of $\mathbf{2.89}$ seconds. By executing 512 simulations in parallel for every visited leaf, the GPU agent effectively performed over $5 \times 10^6$ total simulations with negligible time penalty compared to smaller batches.
+
+\subsection{Comparison}
+Table \ref{tab:comparison} summarizes the final architectural trade-off. While OpenMP provides excellent linear scaling for CPU-bound workloads (achieving an $8.11\times$ speedup with 8 threads), the GPU implementation outperforms it significantly when the batch size is sufficiently large.
+The optimized CUDA configuration ($B=512$) achieved a speedup of $\mathbf{30.10\times}$ over the single-threaded baseline and $\mathbf{3.71\times}$ over the average 8-thread CPU result. This confirms that for the simulation-heavy MCTS algorithm, Leaf Parallelization on the GPU provides superior raw throughput, provided the workload is batched aggressively to overcome host-device latency.
+
+\begin{table}[ht]
+    \centering
+    \begin{tabular}{|l|c|c|}
+        \hline
+        \textbf{Method} & \textbf{Average Runtime} & \textbf{Speedup} \\
+        \hline
+        OpenMP (1 thread)  & 87.09 s & 1.00x  \\
+        OpenMP (2 threads) & 43.11 s & 2.02x  \\
+        OpenMP (4 threads) & 21.44 s & 4.06x  \\
+        OpenMP (8 threads) & 10.73 s & 8.11x  \\
+        \hline
+        CUDA ($B=64$)      & 15.80 s & 5.51x \\
+        CUDA ($B=128$)     & 8.27 s  & 10.53x \\
+        CUDA ($B=256$)     & 5.35 s  & 16.26x \\
+        \textbf{CUDA ($B=512$)}     & \textbf{2.89 s}  & \textbf{30.10x} \\
+        \hline
+    \end{tabular}
+    \caption{Architectural Comparison of MCTS Parallelization Strategies}
+    \label{tab:comparison}
+\end{table}
+
+\section{Discussion}
+
+The experimental results highlight the critical trade-off between \textit{latency} and \textit{throughput} in the parallelization of Monte Carlo Tree Search.
+
+\subsection{Root Parallelization (OpenMP)}
+The slightly super-linear scaling observed in the OpenMP results suggests that the Root Parallelization strategy benefits from improved cache locality. By dividing the global simulation budget among $N$ threads, each thread manages a significantly smaller local tree structure. These smaller trees likely fit more efficiently within the CPU's cache compared to the monolithic tree of the single-threaded baseline, minimizing expensive main memory accesses during traversal.
+
+Furthermore, Root Parallelization influenced the stochastic exploration dynamics: aggregating $N$ independent trees increased the robustness of the agent. For instance, in the configuration obtained from seed 870, the single-threaded agent consistently failed to find the goal within the step limit, whereas the multi-threaded ensembles succeeded. This confirms that running multiple independent searches mitigates the risk of an agent getting trapped in local optima due to an unlucky random seed.
+
+However, this stochasticity does not guarantee monotonic improvement in path quality. For Seed 36, the 4-thread configuration converged on a slightly longer path (120 steps) compared to the 1-thread and 8-thread configurations (118 steps). This indicates that while the ensemble approach reduces the variance of the value estimates, the inherent randomness of the constituent trees means that different thread counts can occasionally converge to slightly different local optima.
+
+\subsection{Leaf Parallelization (CUDA)}
+The CUDA implementation provided significant insights into the architectural constraints of heterogeneous computing, specifically the balance between hardware latency and compute throughput. At lower batch sizes ($B=64$), the runtime lagged behind the 8-thread CPU implementation, indicating that at this scale, the fixed overhead of kernel launches and host-device memory transfers dominates the execution time, negating the benefits of parallel execution.
+
+However, increasing the batch size fundamentally shifted this dynamic. By scaling to $B=512$, we achieved a runtime of $2.89$s, representing a $31\times$ speedup over the baseline. This result demonstrates that the latency penalty is effectively constant, while the computational throughput scales with the batch size. By "amortizing" the fixed launch overhead across 512 useful simulations, the GPU implementation successfully saturated its compute cores. This implies that Leaf Parallelization is highly effective even for lightweight domains like Gridworld, provided the \textit{parallel workload per step} (batch size) is sufficiently large to mask data transfer latency.
+
+\section{Conclusion}
+Comparing the two paradigms, we observe that OpenMP offers the easiest path to performance improvement for general cases, scaling linearly without requiring changes to the core simulation logic. However, CUDA Leaf Parallelization offers a much higher performance ceiling. While it requires fine-tuning the batch size to avoid latency bottlenecks, it delivered the highest quality search (lowest variance value estimates) in the shortest time.
+
+\bibliographystyle{plain}
+\bibliography{biblio}
+\end{document}

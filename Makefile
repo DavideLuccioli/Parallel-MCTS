@@ -1,7 +1,7 @@
 CC = gcc
 NVCC = nvcc
 
-CFLAGS = -std=c11 -Wall -Wextra -fopenmp
+CFLAGS = -std=c99 -Wall -Wextra -fopenmp
 
 LIBS_CPU = -lm -fopenmp
 LIBS_GPU = -lm  -lcudart 
